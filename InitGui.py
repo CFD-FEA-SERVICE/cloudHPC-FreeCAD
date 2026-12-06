@@ -4,23 +4,20 @@
 # Adds the command "cloudHPC_Run" (opens the cloudHPC panel):
 #   - in the CfdOF toolbar and menu
 #   - in the FEM "Solve" toolbar and menu, next to "Run solver"
-#   - in Tools menu of every workbench
-# No separate workbench: the panel stays open while you work in CfdOF or FEM.
-
-import os
-
-import FreeCAD
-import FreeCADGui
-
-import cloudhpc_fc as _cloudhpc  # Mod/cloudHPC is on sys.path (InitGui has no reliable __file__)
-
-_ADDON_DIR = os.path.dirname(os.path.dirname(os.path.abspath(_cloudhpc.__file__)))
+#   - in the Tools menu of every workbench
+#
+# NOTE: FreeCAD runs this file with exec() inside a function, so names defined
+# at the top level of this file are NOT visible inside the class methods.
+# Every method imports what it needs.
 
 
 class CloudHPCRunCommand:
     def GetResources(self):
+        import os
+        import cloudhpc_fc
+        base = os.path.dirname(os.path.dirname(os.path.abspath(cloudhpc_fc.__file__)))
         return {
-            "Pixmap": os.path.join(_ADDON_DIR, "Resources", "icons", "cloudhpc.svg"),
+            "Pixmap": os.path.join(base, "Resources", "icons", "cloudhpc.svg"),
             "MenuText": "Run on cloudHPC",
             "ToolTip": "Upload the CfdOF / FEM case to cloudHPC, run it and download the results",
         }
@@ -30,7 +27,7 @@ class CloudHPCRunCommand:
         cloudhpc_fc.show()
 
     def IsActive(self):
-        return FreeCAD.ActiveDocument is not None
+        return True
 
 
 class CloudHPCManipulator:
@@ -50,10 +47,15 @@ class CloudHPCManipulator:
         ]
 
 
-FreeCADGui.addCommand("cloudHPC_Run", CloudHPCRunCommand())
+# Top-level code only (no helper functions: they would not see the classes above)
+import FreeCAD
+import FreeCADGui
 
+FreeCADGui.addCommand("cloudHPC_Run", CloudHPCRunCommand())
 if hasattr(FreeCADGui, "addWorkbenchManipulator"):
     FreeCADGui.addWorkbenchManipulator(CloudHPCManipulator())
+    FreeCAD.Console.PrintLog("cloudHPC: command and menu entries registered\n")
 else:
-    FreeCAD.Console.PrintWarning("cloudHPC: FreeCAD 1.0 or newer is needed for the toolbar button. "
-                                 "Run 'import cloudhpc_fc; cloudhpc_fc.show()' in the Python console.\n")
+    FreeCAD.Console.PrintWarning(
+        "cloudHPC: FreeCAD 1.0 or newer is needed for the menu/toolbar entries. "
+        "Open the panel with 'import cloudhpc_fc; cloudhpc_fc.show()' in the Python console.\n")

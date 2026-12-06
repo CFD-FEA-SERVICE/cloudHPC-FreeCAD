@@ -2,7 +2,7 @@
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>cloudHPC</name>
   <description>Run CfdOF (OpenFOAM) and FEM workbench (CalculiX, Elmer) cases on the cloudHPC cloud: upload, launch, monitor and download results from FreeCAD.</description>
-  <version>0.1.0</version>
+  <version>0.1.1</version>
   <date>2026-12-06</date>
   <maintainer email="support@cloudhpc.cloud">CFD FEA SERVICE SRL</maintainer>
   <author email="info@cloudhpc.cloud">CFD FEA SERVICE SRL</author>

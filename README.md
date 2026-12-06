@@ -61,7 +61,7 @@ Linux example:
 
 ```bash
 cd ~/.local/share/FreeCAD/Mod
-unzip ~/Downloads/cloudHPC-FreeCAD-0.1.0.zip
+unzip ~/Downloads/cloudHPC-FreeCAD-0.1.1.zip
 ls cloudHPC/package.xml
 ```
 
