@@ -78,7 +78,7 @@ and update it later with `git -C cloudHPC pull`.
 
 1. **Edit → Preferences → Addon Manager → Custom repositories → +**
 2. Repository URL: `https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD`,
-   branch: `main`. Press **OK**.
+   branch: `master`. Press **OK**.
 3. **Tools → Addon manager**, search **cloudHPC**, press **Install**.
 4. Restart FreeCAD. Updates appear in the Addon Manager like any other add-on.
 

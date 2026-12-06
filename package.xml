@@ -8,9 +8,9 @@
   <author email="info@cloudhpc.cloud">CFD FEA SERVICE SRL</author>
   <license file="LICENSE">GPL-3.0-or-later</license>
 
-  <url type="repository" branch="main">https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD</url>
+  <url type="repository" branch="master">https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD</url>
   <url type="bugtracker">https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD/issues</url>
-  <url type="readme">https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD/raw/main/README.md</url>
+  <url type="readme">https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD/raw/master/README.md</url>
   <url type="documentation">https://docs.cloudhpc.cloud/</url>
   <url type="website">https://cloudhpc.cloud/</url>
 
