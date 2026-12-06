@@ -1,6 +1,7 @@
 # cloudHPC add-on for FreeCAD
 
-Run your **CfdOF (OpenFOAM)** and **FEM workbench (CalculiX, Elmer)** cases on
+Run your **CfdOF (OpenFOAM)**, **FEM workbench (CalculiX, Elmer)** and
+**DesignSPHysics (DualSPHysics)** cases on
 [cloudHPC](https://cloudhpc.cloud/) without leaving FreeCAD: the add-on finds the case
 you have just written, uploads it, launches it on the machine you choose, follows the
 run and downloads the results.
@@ -12,6 +13,8 @@ run and downloads the results.
 - Solver list read live from cloudHPC, filtered for your case
 - CfdOF cases run with CfdOF's own `Allrun`/`Allmesh`: the mesh can be generated on the cloud
 - **Mesh only** option to run just snappyHexMesh / cfMesh on cloudHPC
+- **No local OpenFOAM needed**: one click lets CfdOF write cases that run only on cloudHPC
+- DesignSPHysics cases run with GenCase + DualSPHysics on cloudHPC GPU machines
 - Results downloaded next to your case; CalculiX results loaded back into the analysis
 
 ---
@@ -21,7 +24,8 @@ run and downloads the results.
 | | |
 |---|---|
 | FreeCAD | 1.0 or newer |
-| CfdOF | any recent version (only for OpenFOAM cases) |
+| CfdOF | any recent version (only for OpenFOAM cases). A local OpenFOAM is **not** needed |
+| DesignSPHysics | any recent version (only for DualSPHysics cases). Local DualSPHysics binaries are not needed |
 | FEM workbench | built into FreeCAD (CalculiX / Elmer solver objects) |
 | cloudHPC account | API key from your profile page. No account? [Register](https://cloudhpc.cloud/form-request/): 300 free vCPU hours |
 | Python packages | none required. `keyring` is used when available |
@@ -118,30 +122,41 @@ access is not enabled on your account, ask support from the chat or at support@c
 
 ### 2. Case
 
-Press **Detect**. The add-on looks for, in this order: the analysis selected in the tree,
-the analysis of the active workbench, any CfdOF or FEM analysis in the document.
+The panel detects the case when it opens; press **Detect** again after writing or saving
+the case. The add-on looks for, in this order: the analysis selected in the tree,
+the analysis of the active workbench, any CfdOF or FEM analysis in the document, a
+DesignSPHysics case.
 
 | Workbench | What you must do first | What is uploaded |
 |---|---|---|
 | CfdOF | Write the mesh case (**Write mesh case**) and the solver case (**Write**) | solver case + mesh case |
 | FEM - CalculiX | **Write .inp file** | the `.inp` and its include files |
 | FEM - Elmer | **Write** in the Elmer solver dialog | `case.sif` and the mesh files |
+| DesignSPHysics | **Save** the case in DesignSPHysics | the case folder: `<name>_Def.xml`, STL/geometry files (not `<name>_out` nor the `.FCStd`) |
 
 **Browse…** lets you pick any case folder by hand (a CfdOF case, a plain OpenFOAM case,
-a folder with a CalculiX `.inp` or an Elmer `.sif`).
+a folder with a CalculiX `.inp`, an Elmer `.sif` or a DualSPHysics `<name>_Def.xml`).
+
+**CfdOF without OpenFOAM on your computer.** CfdOF refuses to write a case when it finds
+no local OpenFOAM. The panel then shows **Set up CfdOF for cloud runs**: it points CfdOF
+to a placeholder folder (nothing is installed) so that **Write mesh case** and **Write**
+work. Do not press *Run mesher* / *Run* in CfdOF: run on cloudHPC instead. If you later
+install OpenFOAM, set its path in *Edit → Preferences → CfdOF*.
 
 **Storage folder** is the folder name on the cloudHPC storage. It is prefilled with
-case name + date. Launching again in the **same** folder resumes the run (OpenFOAM
+case name + date and may contain sub-folders, e.g. `projects/duct_v2`. Launching again in the **same** folder resumes the run (OpenFOAM
 continues from the latest time).
 
 ### 3. Solver and resources
 
 - **Solver** lists only what fits the case: `openFoam-*` for CfdOF, `calculiX-*` for
-  CalculiX, `elmerSolver-*` for Elmer. Your last choice is remembered.
+  CalculiX, `elmerSolver-*` for Elmer, `DualSPHysics-*` for DesignSPHysics. Your last
+  choice is remembered.
 - **vCPU / RAM type**: for OpenFOAM only `highcore` and `hypercore` are offered (one MPI
   process per physical core); `numberOfSubdomains` is set automatically by cloudHPC.
   For CalculiX and Elmer start with `highcpu` and move to `standard` / `highmem` only
-  after a memory error. See the [scalability guide](https://docs.cloudhpc.cloud/scalability/).
+  after a memory error. For DualSPHysics the GPU instance (`basegpu`) is offered first:
+  it is many times faster than CPU. See the [scalability guide](https://docs.cloudhpc.cloud/scalability/).
 - **Regular instance**: leave it off to use cheaper spot machines. cloudHPC resumes
   OpenFOAM runs automatically if a spot machine is preempted.
 
@@ -157,8 +172,18 @@ cloudHPC account.
   next to your case, called `<case>_cloudHPC_<ID>`:
   - **OpenFOAM**: open the `.foam` file with ParaView;
   - **CalculiX**: the `.frd` results are loaded into the FEM analysis;
+  - **DualSPHysics**: `<name>_out/` with the particle VTK files (`particles/PartFluid_*.vtk`)
+    for ParaView;
   - **Mesh only**: the add-on offers to copy the mesh into the CfdOF mesh case, so the
     next launch (or a local run) uses it.
+
+### 5. Companion add-ons
+
+The bottom of the panel shows whether **CfdOF** and **DesignSPHysics** are installed.
+When one is missing, **Install CfdOF** / **Install DesignSPHysics** opens the Addon
+Manager: search the name, press *Install* and restart FreeCAD. Only the FreeCAD add-on
+is installed, no solver: OpenFOAM and DualSPHysics run on cloudHPC. DesignSPHysics
+requires FreeCAD 1.1.1 or newer.
 
 Files on the cloudHPC storage are deleted after 60 days: download what you need.
 The last simulation is remembered when you restart FreeCAD.
@@ -208,6 +233,10 @@ Notes:
 | No button after installing | Check that `package.xml` and `InitGui.py` are directly in the add-on folder, e.g. `Mod/cloudHPC-FreeCAD/InitGui.py` (not one level deeper), and restart. FreeCAD 0.21 and older: run `import cloudhpc_fc; cloudhpc_fc.show()` in the Python console |
 | "API key not accepted" | Copy the key again from your profile; API access may need to be enabled by support |
 | "CfdOF case not written yet" | In CfdOF write the mesh case and the case, then press **Detect** |
+| CfdOF: "OpenFOAM installation path not set" | Press **Set up CfdOF for cloud runs** in the panel, then write the case again |
+| "DesignSPHysics case not saved yet" | Press **Save** in DesignSPHysics, then **Detect** |
+| "cloudHPC server error (HTTP 5xx)" | Temporary problem on the cloudHPC side: nothing was started or billed, try again in a few minutes |
+| "Looking for result archives…" takes long | The first storage query after an upload can take up to a minute |
 | Run ends in Error | **Download results** and read the `log.*` files, or open the run on cloudHPC |
 | Too many requests | Free accounts have 100 API calls/hour; the panel uses about 30/hour while a run is active |
 | Company proxy | The add-on uses the system proxy settings (`HTTPS_PROXY`) |

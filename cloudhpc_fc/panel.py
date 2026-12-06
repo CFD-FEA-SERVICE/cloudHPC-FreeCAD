@@ -144,6 +144,12 @@ class CloudHPCDock(QtGui.QDockWidget):
         self.warn_label.setWordWrap(True)
         self.warn_label.setStyleSheet("color: #b06000;")
         gl.addWidget(self.warn_label, 4, 0, 1, 3)
+        self.cfdof_btn = QtGui.QPushButton("Set up CfdOF for cloud runs")
+        self.cfdof_btn.setToolTip("No OpenFOAM on this computer: let CfdOF write cases "
+                                  "that run on cloudHPC")
+        self.cfdof_btn.clicked.connect(self.setup_cfdof)
+        self.cfdof_btn.hide()
+        gl.addWidget(self.cfdof_btn, 5, 0, 1, 3)
         lay.addWidget(g)
 
         # Run -----------------------------------------------------------------
@@ -204,6 +210,24 @@ class CloudHPCDock(QtGui.QDockWidget):
         gl.addWidget(self.stop_btn, 3, 1)
         gl.addWidget(self.download_btn, 3, 2)
         lay.addWidget(g)
+
+        # Companion add-ons ---------------------------------------------------------
+        g = QtGui.QGroupBox("Companion add-ons")
+        gl = QtGui.QGridLayout(g)
+        self.companion = {}
+        for row, (key, label, what) in enumerate((
+                ("CfdOF", "CfdOF", "OpenFOAM cases"),
+                ("DesignSPHysics", "DesignSPHysics", "DualSPHysics cases"))):
+            state = QtGui.QLabel()
+            btn = QtGui.QPushButton(f"Install {label}")
+            btn.setToolTip(f"Opens the Addon Manager: search '{label}' and press Install ({what})")
+            btn.clicked.connect(lambda _=False, n=label: self.install_companion(n))
+            gl.addWidget(state, row, 0)
+            gl.addWidget(btn, row, 1)
+            self.companion[key] = (state, btn, what)
+        self.companion_box = g
+        lay.addWidget(g)
+        self._check_companions()
 
         lay.addStretch(1)
         foot = QtGui.QLabel(f'<a href="{api.DOCS_URL}">cloudHPC documentation</a>')
@@ -314,6 +338,68 @@ class CloudHPCDock(QtGui.QDockWidget):
             self._fill_scripts()
         except Exception as e:  # noqa: BLE001
             self.case_label.setText(f"Detection failed: {e}")
+        self._check_cfdof()
+
+    def _check_cfdof(self):
+        """Offer the CfdOF set-up when CfdOF is used and no local OpenFOAM exists."""
+        show = False
+        try:
+            doc = FreeCAD.ActiveDocument
+            uses_cfdof = doc is not None and any(
+                getattr(getattr(o, "Proxy", None), "Type", None) == "CfdAnalysis" for o in doc.Objects)
+            show = uses_cfdof and cases.cfdof_runtime_missing()
+        except Exception:
+            pass
+        self.cfdof_btn.setVisible(show)
+        if show:
+            self.warn_label.setText("⚠ CfdOF finds no OpenFOAM on this computer, so it cannot write "
+                                    "the case. Press the button below: CfdOF will write cases "
+                                    "that run on cloudHPC.")
+            self.warn_label.show()
+
+    def _check_companions(self):
+        have = {"CfdOF": cases.cfdof_installed()}
+        try:
+            have["DesignSPHysics"] = cases.designsphysics_installed()
+        except Exception:
+            have["DesignSPHysics"] = False
+        try:
+            ver = tuple(int(x) for x in FreeCAD.Version()[:3])
+        except Exception:
+            ver = (99, 0, 0)
+        for key, (state, btn, what) in self.companion.items():
+            ok = have.get(key, False)
+            txt = f"✔ {key}" if ok else f"{key} not installed ({what})"
+            if key == "DesignSPHysics" and not ok and ver < (1, 1, 1):
+                txt += " – needs FreeCAD 1.1.1 or newer"
+            state.setText(txt)
+            state.setWordWrap(True)
+            state.setStyleSheet("color: #2e9d3a;" if ok else "color: gray;")
+            btn.setVisible(not ok)
+
+    def install_companion(self, name):
+        QtGui.QMessageBox.information(
+            self, "cloudHPC",
+            f"The Addon Manager opens now.\n\nSearch '{name}', select it and press Install, "
+            "then restart FreeCAD.\n\nNo local solver is needed: the cases run on cloudHPC.")
+        try:
+            FreeCADGui.runCommand("Std_AddonMgr")
+        except Exception as e:  # noqa: BLE001
+            QtGui.QMessageBox.warning(self, "cloudHPC", f"Addon Manager not available: {e}")
+
+    def setup_cfdof(self):
+        try:
+            path = cases.cfdof_setup_cloud_only()
+        except Exception as e:  # noqa: BLE001
+            QtGui.QMessageBox.critical(self, "cloudHPC", f"CfdOF set-up failed: {e}")
+            return
+        self.cfdof_btn.hide()
+        self.warn_label.clear()
+        QtGui.QMessageBox.information(
+            self, "cloudHPC",
+            "CfdOF can now write cases for cloudHPC.\n\n"
+            "Write the mesh case and the case in CfdOF (do not run them locally), "
+            f"then press Detect.\n\nPlaceholder folder: {path}")
 
     def browse_case(self):
         start = self.case.case_dir if self.case else os.path.expanduser("~")
@@ -343,7 +429,9 @@ class CloudHPCDock(QtGui.QDockWidget):
         if not self.scripts:
             return
         if self.case is None:
-            self.script_combo.addItems(self.scripts)
+            # no case yet: the list is filtered once the case is detected
+            self.script_combo.setPlaceholderText("Detect a case first") \
+                if hasattr(self.script_combo, "setPlaceholderText") else None
             return
         lst = cases.filter_scripts(self.case, self.scripts, self.mesh_only.isChecked())
         self.script_combo.addItems(lst)
@@ -359,6 +447,10 @@ class CloudHPCDock(QtGui.QDockWidget):
         if self.case and self.case.kind in ("cfdof", "openfoam"):
             rams = [r for r in rams if r in MPI_RAM] or rams
             dflt = "highcore"
+        elif self.case and self.case.kind == "dualsphysics":
+            # DualSPHysics is many times faster on GPU: GPU instance first
+            rams = [r for r in self.rams if r == "basegpu"] + rams
+            dflt = rams[0] if rams else "highcpu"
         else:
             dflt = "highcpu"
         self.ram_combo.addItems(rams)
@@ -371,6 +463,9 @@ class CloudHPCDock(QtGui.QDockWidget):
             self.cores_label.clear()
             return
         ram = self.ram_combo.currentText()
+        if ram == "basegpu":
+            self.cores_label.setText("GPU instance: one DualSPHysics case per GPU")
+            return
         cores = physical_cores(vcpu, ram)
         txt = f"{cores} physical cores"
         if self.case and self.case.kind in ("cfdof", "openfoam"):
@@ -404,7 +499,8 @@ class CloudHPCDock(QtGui.QDockWidget):
         summary = (f"Case: {self.case.case_dir}\n"
                    f"Storage folder: {folder}\n"
                    f"Solver: {script}{'  (mesh only)' if mesh_only else ''}\n"
-                   f"Machine: {cpu} vCPU {ram} ({physical_cores(cpu, ram)} physical cores), "
+                   f"Machine: {cpu} vCPU {ram} "
+                   f"({'GPU' if ram == 'basegpu' else str(physical_cores(cpu, ram)) + ' physical cores'}), "
                    f"{'regular' if regular else 'spot'} instance\n\n"
                    "The run is billed to your cloudHPC account. Launch?")
         if QtGui.QMessageBox.question(self, "Launch on cloudHPC", summary,
@@ -473,7 +569,7 @@ class CloudHPCDock(QtGui.QDockWidget):
         folder = self.sim_folder
 
         def job():
-            self._report("Looking for result archives…", -1)
+            self._report("Looking for result archives… (the first storage query can take up to a minute)", -1)
             fid = client.folder_id(folder)
             files = cases.result_files(client.folder_files(fid))
             if not files:
@@ -521,6 +617,10 @@ class CloudHPCDock(QtGui.QDockWidget):
             p.SetString("LastCaseDir", self.sim_case_dir)
             p.SetBool("LastMeshOnly", self.sim_mesh_only)
             p.SetString("LastKind", self.sim_kind)
+            try:
+                FreeCAD.saveParameter()   # keep the run even if FreeCAD crashes later
+            except Exception:
+                pass
             self.last_status = 20
             self._show_sim()
             self.status_label.setText("Launched" + (f" ({', '.join(notes)})" if notes else "")
@@ -565,8 +665,9 @@ class CloudHPCDock(QtGui.QDockWidget):
         if name == "status":
             self.status_label.setText(f"Status not available: {err}")
             return
-        self.status_label.setText(f"Error: {err}")
-        QtGui.QMessageBox.critical(self, "cloudHPC", err)
+        prefix = "Launch failed" if name == "launch" else "Error"
+        self.status_label.setText(f"{prefix}: {err}")
+        QtGui.QMessageBox.critical(self, "cloudHPC", f"{prefix}:\n{err}")
 
     # ------------------------------------------------------ after download
     def _after_download(self, dest):
@@ -582,10 +683,16 @@ class CloudHPCDock(QtGui.QDockWidget):
                 shutil.rmtree(target, ignore_errors=True)
                 shutil.copytree(pm, target)
                 msg += "\n\nMesh copied into the CfdOF mesh case: the next launch uses it."
+                self.case_label.setText(self.case.describe())   # mesh now "ready"
+                self.mesh_only.setChecked(False)
         elif self.sim_kind in ("cfdof", "openfoam"):
-            foam = cases.find_files(dest, "*.foam")
+            foam = cases.paraview_file(dest)
             if foam:
-                msg += f"\n\nOpen in ParaView: {foam[0]}"
+                msg += f"\n\nOpen in ParaView: {foam}"
+        elif self.sim_kind == "dualsphysics":
+            vtk = cases.find_files(dest, "PartFluid*.vtk")
+            if vtk:
+                msg += f"\n\nParticles for ParaView: {os.path.dirname(vtk[0])}"
         elif self.sim_kind == "calculix":
             frd = cases.find_files(dest, "*.frd")
             if frd and self.case and self.case.analysis is not None \

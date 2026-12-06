@@ -9,6 +9,8 @@
 #   "openfoam" plain OpenFOAM case chosen by hand (0/ constant/ system/)
 #   "calculix" FEM workbench, CalculiX solver (.inp)
 #   "elmer"    FEM workbench, Elmer solver (case.sif + mesh files)
+#   "dualsphysics" DesignSPHysics case (folder with <name>_Def.xml, saved by
+#              DesignSPHysics) or a DualSPHysics case chosen by hand
 #
 # CfdOF packaging (what is uploaded):
 #   <root>/0, constant, system     the CfdOF solver case
@@ -31,6 +33,7 @@ KIND_LABEL = {
     "openfoam": "OpenFOAM case",
     "calculix": "FEM - CalculiX",
     "elmer": "FEM - Elmer",
+    "dualsphysics": "DesignSPHysics (DualSPHysics)",
 }
 
 # files/folders never uploaded
@@ -38,6 +41,8 @@ COMMON_EXCLUDE = ["processor*", "log.*", "*.part", "upload.tar.gz", "__pycache__
                   "postProcessing", "dynamicCode", "*.foam.bak"]
 CALCULIX_RESULTS = ["*.frd", "*.dat", "*.sta", "*.cvg", "*.12d", "*.vtu", "*.vtm", "*.vtk",
                     "*.rout", "spooles.out", "*.out", "*.eig", "*.rin"]
+# DesignSPHysics: the <name>_out folder holds local results; FreeCAD files are not needed
+DSPH_EXCLUDE = ["*_out", "*.FCStd", "*.FCBak", "*.FCStd1"]
 ELMER_RESULTS = ["*.vtu", "*.pvtu", "*.vtm", "*.result", "*.ep", "results", "scalars",
                  "ELMERSOLVER_OUTPUT*"]
 
@@ -88,14 +93,24 @@ def _has_polymesh(d):
 
 
 def sanitize_folder(name):
-    """Storage folder name: no spaces, no slashes, only safe characters."""
-    name = re.sub(r"[^A-Za-z0-9._-]+", "_", name.strip()).strip("._-")
-    return name[:80] or "freecad_case"
+    """Storage folder name: safe characters only; sub-folders allowed with '/'
+    (e.g. projects/beam_01). No spaces, no leading/trailing or double slashes."""
+    parts = []
+    for part in name.replace("\\", "/").split("/"):
+        part = re.sub(r"[^A-Za-z0-9._-]+", "_", part.strip()).strip("._-")
+        if part:
+            parts.append(part[:80])
+    return "/".join(parts)[:200] or "freecad_case"
 
 
 def default_folder(case):
     stamp = time.strftime("%Y%m%d-%H%M")
-    return sanitize_folder(f"{case.name}_{stamp}")
+    name = case.name
+    doc = getattr(getattr(case, "analysis", None), "Document", None)
+    if case.kind == "cfdof" and doc is not None:
+        # CfdOF names every case "case": prefix the FreeCAD document name
+        name = f"{doc.Name}_{name}"
+    return sanitize_folder(f"{name}_{stamp}")
 
 
 # ---------------------------------------------------------------------------
@@ -136,7 +151,9 @@ def detect():
         if target is None or target not in fem:
             target = fem[0]
     else:
-        raise CaseError("No CfdOF or FEM analysis in the active document")
+        if _is_designsphysics(doc):
+            return _detect_dsph(doc)
+        raise CaseError("No CfdOF, FEM or DesignSPHysics case in the active document")
 
     if target in cfd:
         return _detect_cfdof(target)
@@ -173,17 +190,83 @@ def _detect_cfdof(analysis):
                 analysis.Label, warnings, analysis)
 
 
+# ---------------------------------------------------------------------------
+# DesignSPHysics
+# ---------------------------------------------------------------------------
+DSPH_LIMITS = "Case_Limits"   # object DesignSPHysics adds to every case document
+
+
+def _is_designsphysics(doc):
+    return doc.getObject(DSPH_LIMITS) is not None
+
+
+def _dsph_case_path(doc):
+    """Folder where DesignSPHysics saved the case: from its running instance if
+    loaded, otherwise the folder of the saved FreeCAD document (DesignSPHysics
+    saves the .FCStd inside the case folder)."""
+    import sys
+    mod = sys.modules.get("mod.dataobjects.case")
+    case_cls = getattr(mod, "Case", None) if mod else None
+    if case_cls is not None and hasattr(case_cls, "the"):
+        try:
+            p = case_cls.the().path
+            if p and os.path.isdir(p):
+                return p
+        except Exception:
+            pass
+    if doc.FileName:
+        return os.path.dirname(doc.FileName)
+    return None
+
+
+def _dsph_defs(d):
+    try:
+        return sorted(f for f in os.listdir(d) if f.endswith("_Def.xml"))
+    except OSError:
+        return []
+
+
+def _detect_dsph(doc):
+    d = _dsph_case_path(doc)
+    if not d or not _dsph_defs(d):
+        raise CaseError("DesignSPHysics case not saved yet.\nIn DesignSPHysics press 'Save' "
+                        "(it writes <name>_Def.xml in the case folder), then press Detect.")
+    defs = _dsph_defs(d)
+    name = defs[0][:-len("_Def.xml")]
+    warnings = ["The saved _Def.xml is uploaded: save the case in DesignSPHysics after the "
+                "last change. GenCase and DualSPHysics run on cloudHPC (no local run needed)."]
+    if len(defs) > 1:
+        warnings.append(f"{len(defs)} _Def.xml files in the folder: cloudHPC runs all of them.")
+    return Case("dualsphysics", d, name, warnings=warnings)
+
+
 def _fem_candidates(solver):
+    """Folders where FreeCAD may have written the solver input.
+
+    With the default "temporary directory" setting every call of
+    femutils.get_pref_working_dir() creates a NEW empty fcfem_* folder, so the
+    folder used by the task panel is found by scanning the temp folder instead."""
+    import glob
+    import tempfile
     dirs = []
     for prop in ("WorkingDirectory", "WorkingDir"):
         v = getattr(solver, prop, "")
         if v:
             dirs.append(v)
+    temporary = True
     try:
-        from femtools import femutils
-        dirs.append(femutils.get_pref_working_dir(solver))
+        from femsolver import settings
+        temporary = settings.get_dir_setting() == settings.DirSetting.TEMPORARY
     except Exception:
         pass
+    if temporary:
+        dirs += glob.glob(os.path.join(tempfile.gettempdir(), "fcfem_*"))
+    else:
+        try:
+            from femtools import femutils
+            dirs.append(femutils.get_pref_working_dir(solver))
+        except Exception:
+            pass
     return [d for d in dirs if d and os.path.isdir(d)]
 
 
@@ -194,14 +277,26 @@ def _detect_fem(analysis):
     if not solvers:
         raise CaseError(f"Analysis '{analysis.Label}' has no CalculiX or Elmer solver")
 
+    # mesh names: CalculiX writes <MeshObject>.inp, so a temp folder of another
+    # document is not picked by mistake
+    meshes = {o.Name for o in analysis.Group if hasattr(o, "FemMesh")}
     best = None
     for s in solvers:
         kind = types[s.Proxy.Type]
-        pattern = "*.inp" if kind == "calculix" else "*.sif"
         for d in _fem_candidates(s):
-            files = [os.path.join(d, f) for f in os.listdir(d) if fnmatch.fnmatch(f.lower(), pattern)]
+            try:
+                names = os.listdir(d)
+            except OSError:
+                continue
+            if kind == "calculix":
+                files = [f for f in names if f.lower().endswith(".inp")]
+                if meshes and files and not any(f[:-4] in meshes or f.split("_")[0] in meshes
+                                                for f in files):
+                    continue
+            else:
+                files = [f for f in names if f.lower().endswith(".sif")]
             if files:
-                mtime = max(os.path.getmtime(f) for f in files)
+                mtime = max(os.path.getmtime(os.path.join(d, f)) for f in files)
                 if best is None or mtime > best[0]:
                     best = (mtime, kind, d, s)
     if best is None:
@@ -230,12 +325,76 @@ def from_folder(path):
             utility = _mesh_utility_from_dir(mesh_dir)
             return Case("cfdof", path, name, mesh_dir, utility)
         return Case("openfoam", path, name)
+    defs = _dsph_defs(path)
+    if defs or (any(f.endswith(".bi4") for f in files) and any(f.endswith(".xml") for f in files)):
+        return Case("dualsphysics", path, defs[0][:-len("_Def.xml")] if defs else name)
     if any(f.lower().endswith(".inp") for f in files):
         return Case("calculix", path, name)
     if any(f.lower().endswith(".sif") for f in files):
         return Case("elmer", path, name)
-    raise CaseError("Folder not recognised: expected an OpenFOAM case (system/), a CalculiX .inp "
-                    "or an Elmer .sif")
+    raise CaseError("Folder not recognised: expected an OpenFOAM case (system/), a CalculiX .inp, "
+                    "an Elmer .sif or a DualSPHysics case (<name>_Def.xml)")
+
+
+# ---------------------------------------------------------------------------
+# CfdOF without a local OpenFOAM
+# ---------------------------------------------------------------------------
+def cfdof_installed():
+    try:
+        from CfdOF import CfdTools  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def designsphysics_installed():
+    """DesignSPHysics is a macro add-on: look for its folder in Mod or its macro."""
+    import FreeCAD
+    for base in (FreeCAD.getUserAppDataDir(), getattr(FreeCAD, "getUserMacroDir", lambda *a: "")(True)):
+        if not base:
+            continue
+        for name in ("Mod/DesignSPHysics", "DesignSPHysics", "DesignSPHysics.FCMacro"):
+            if os.path.exists(os.path.join(base, name)):
+                return True
+    return False
+
+
+def cfdof_runtime_missing():
+    """True when CfdOF is installed but finds no local OpenFOAM: CfdOF then refuses
+    to write the mesh case and the case ('OpenFOAM installation path not set')."""
+    try:
+        from CfdOF import CfdTools
+    except Exception:
+        return False
+    try:
+        CfdTools.getFoamRuntime()
+        return False
+    except Exception:
+        return True
+
+
+def cfdof_setup_cloud_only():
+    """Point CfdOF to a placeholder OpenFOAM folder so it can write cases that are
+    run on cloudHPC. Nothing is installed: the folder only holds etc/bashrc, which
+    CfdOF checks for. Returns the folder."""
+    import FreeCAD
+    from CfdOF import CfdTools
+    base = os.path.join(FreeCAD.getUserAppDataDir(), "cloudHPC", "openfoam-cloud")
+    os.makedirs(os.path.join(base, "etc"), exist_ok=True)
+    with open(os.path.join(base, "etc", "bashrc"), "w", newline="\n") as f:
+        f.write("# Placeholder written by the cloudHPC add-on for FreeCAD.\n"
+                "# CfdOF only needs this file to write cases; OpenFOAM runs on cloudHPC.\n")
+    with open(os.path.join(base, "README.txt"), "w") as f:
+        f.write("Placeholder OpenFOAM folder created by the cloudHPC add-on.\n"
+                "CfdOF can write cases with it; they run on cloudHPC, not on this computer.\n"
+                "To run OpenFOAM locally, install it and set its path in "
+                "Edit > Preferences > CfdOF.\n")
+    CfdTools.setFoamDir(base)
+    try:
+        FreeCAD.saveParameter()   # write user.cfg now: survives a crash of FreeCAD
+    except Exception:
+        pass
+    return base
 
 
 def _mesh_utility_from_dir(mesh_dir):
@@ -273,6 +432,8 @@ def filter_scripts(case, scripts, mesh_only=False):
         return [s for s in scripts if s.lower().startswith("calculix")]
     if case.kind == "elmer":
         return [s for s in scripts if s.lower().startswith("elmer")]
+    if case.kind == "dualsphysics":
+        return [s for s in scripts if s.lower().startswith("dualsphysics")]
     return list(scripts)
 
 
@@ -425,6 +586,9 @@ def build_archive(case, out_path, mesh_only=False, progress=None):
     elif case.kind == "elmer":
         entries += list(_walk(case.case_dir, "", COMMON_EXCLUDE + ELMER_RESULTS))
 
+    elif case.kind == "dualsphysics":
+        entries += list(_walk(case.case_dir, "", COMMON_EXCLUDE + DSPH_EXCLUDE))
+
     if not entries and not generated:
         raise CaseError("Nothing to upload")
 
@@ -512,3 +676,18 @@ def find_files(root, pattern):
     for dirpath, _, filenames in os.walk(root):
         hits += [os.path.join(dirpath, f) for f in filenames if fnmatch.fnmatch(f, pattern)]
     return hits
+
+
+def paraview_file(root):
+    """A .foam file ParaView can open: the case root is where system/ and constant/ are."""
+    for dirpath, dirnames, _ in os.walk(root):
+        if "system" in dirnames and "constant" in dirnames:
+            f = os.path.join(dirpath, os.path.basename(dirpath.rstrip(os.sep)) + ".foam")
+            if not os.path.exists(f):
+                try:
+                    open(f, "w").close()
+                except OSError:
+                    continue
+            return f
+    hits = sorted(find_files(root, "*.foam"), key=lambda x: x.count(os.sep))
+    return hits[0] if hits else None

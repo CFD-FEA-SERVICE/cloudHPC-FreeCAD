@@ -32,6 +32,14 @@ STATUS = {
 }
 ACTIVE_STATUS = (20, 30, 40)
 
+# cloud.cfdfeaservice.it is behind Cloudflare, which rejects the default
+# "Python-urllib/x.y" user agent (error 1010): always send our own.
+try:
+    from . import __version__ as _VERSION
+except ImportError:
+    _VERSION = "dev"
+USER_AGENT = f"cloudHPC-FreeCAD/{_VERSION}"
+
 
 class APIError(Exception):
     pass
@@ -69,6 +77,11 @@ class _ProgressReader:
         return self.size
 
 
+def _server_error(code, path):
+    return (f"cloudHPC server error (HTTP {code} on {path}). Nothing was started or billed. "
+            "Please try again in a few minutes; if it persists, write to support.")
+
+
 class CloudHPC:
     def __init__(self, apikey):
         self.apikey = (apikey or "").strip()
@@ -77,7 +90,8 @@ class CloudHPC:
     # low level ---------------------------------------------------------------
     def _call(self, method, path, body=None):
         data = None
-        headers = {"X-API-Key": self.apikey, "Accept": "application/json"}
+        headers = {"X-API-Key": self.apikey, "Accept": "application/json",
+                   "User-Agent": USER_AGENT}
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
@@ -95,13 +109,19 @@ class CloudHPC:
         try:
             reply = json.loads(raw.decode("utf-8") or "{}")
         except ValueError:
+            if code >= 500:
+                raise APIError(_server_error(code, path))
             raise APIError(f"HTTP {code}: non-JSON reply from {path}")
 
+        if isinstance(reply, dict) and "cloudflare" in str(reply.get("type", "")):
+            raise APIError(f"Request blocked by the cloudHPC firewall ({reply.get('title', code)})")
         if isinstance(reply, dict) and reply.get("errors"):
             err = reply["errors"]
             raise APIError(str(err[0] if isinstance(err, list) else err))
         if code == 401 or code == 403:
             raise APIError("API key not valid or API access not enabled for this account")
+        if code >= 500:
+            raise APIError(_server_error(code, path))
         if code >= 400:
             raise APIError(f"HTTP {code} on {path}")
         if not isinstance(reply, dict) or "response" not in reply:
@@ -136,6 +156,7 @@ class CloudHPC:
             req = urllib.request.Request(url, data=body, method="PUT", headers={
                 "Content-Type": UPLOAD_CONTENT_TYPE,
                 "Content-Length": str(size),
+                "User-Agent": USER_AGENT,
             })
             try:
                 with urllib.request.urlopen(req, timeout=TRANSFER_TIMEOUT) as r:
@@ -156,32 +177,46 @@ class CloudHPC:
         reply = self._call("POST", "/storage/view-by-path", {"path": path})
         return reply.get("id") if isinstance(reply, dict) else None
 
+    def _pages(self, path_fmt, max_pages):
+        """Iterate over a paged storage listing. The API may ignore the page number
+        and return the same items again: stop as soon as a page brings nothing new."""
+        seen = set()
+        for page in range(1, max_pages + 1):
+            items = self._call("GET", path_fmt.format(page=page)) or []
+            new = [it for it in items if it.get("id") not in seen]
+            if not new:
+                return
+            seen.update(it.get("id") for it in new)
+            yield from new
+
     def folder_id(self, folder):
-        """Id of a top-level storage folder."""
+        """Id of a storage folder (sub-folders allowed, e.g. "projects/beam_01")."""
         try:
             fid = self.file_id(folder)
             if fid:
                 return fid
         except APIError:
             pass
-        for page in range(1, 51):
-            items = self._call("GET", f"/storage/index/name/asc/{page}") or []
-            for it in items:
-                if it.get("basename") == folder or it.get("name") in (folder, folder + "/"):
-                    return it.get("id")
-            if not items:
-                break
-        raise APIError(f"Storage folder '{folder}' not found (files are deleted after 60 days)")
+        parts = [p for p in folder.split("/") if p]
+        fid = None
+        for depth, part in enumerate(parts):
+            path_fmt = ("/storage/index/name/asc/{page}" if depth == 0
+                        else f"/storage/index/size/desc/parent_id/{fid}/{{page}}")
+            found = None
+            for it in self._pages(path_fmt, 50):
+                name = (it.get("name") or "").rstrip("/")
+                if it.get("basename") == part or name in (part, "/".join(parts[:depth + 1])):
+                    found = it.get("id")
+                    break
+            if not found:
+                raise APIError(f"Storage folder '{folder}' not found "
+                               "(files are deleted after 60 days)")
+            fid = found
+        return fid
 
     def folder_files(self, folder_id):
         """Files in a folder, largest first (result archives come first)."""
-        files = []
-        for page in range(1, 11):
-            items = self._call("GET", f"/storage/index/size/desc/parent_id/{folder_id}/{page}") or []
-            if not items:
-                break
-            files.extend(items)
-        return files
+        return list(self._pages(f"/storage/index/size/desc/parent_id/{folder_id}/{{page}}", 10))
 
     def download_url(self, file_id, wait=60):
         t0 = time.time()
@@ -198,7 +233,8 @@ class CloudHPC:
     def download(url, dest, progress=None):
         tmp = dest + ".part"
         try:
-            with urllib.request.urlopen(url, timeout=TRANSFER_TIMEOUT) as r, open(tmp, "wb") as f:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=TRANSFER_TIMEOUT) as r, open(tmp, "wb") as f:
                 size = int(r.headers.get("Content-Length") or 0)
                 done = 0
                 while True:
