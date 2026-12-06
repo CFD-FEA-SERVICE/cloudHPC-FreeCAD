@@ -51,11 +51,18 @@ class CloudHPCManipulator:
 import FreeCAD
 import FreeCADGui
 
-FreeCADGui.addCommand("cloudHPC_Run", CloudHPCRunCommand())
-if hasattr(FreeCADGui, "addWorkbenchManipulator"):
+if "cloudHPC_Run" in FreeCADGui.listCommands():
+    # a second copy of the add-on (or a manual re-run): register nothing twice
+    import cloudhpc_fc
+    FreeCAD.Console.PrintWarning(
+        "cloudHPC: the add-on is installed twice in the Mod folder. Keep only one copy "
+        "(the one in use is " + cloudhpc_fc.__file__ + ") and restart FreeCAD.\n")
+elif hasattr(FreeCADGui, "addWorkbenchManipulator"):
+    FreeCADGui.addCommand("cloudHPC_Run", CloudHPCRunCommand())
     FreeCADGui.addWorkbenchManipulator(CloudHPCManipulator())
     FreeCAD.Console.PrintLog("cloudHPC: command and menu entries registered\n")
 else:
+    FreeCADGui.addCommand("cloudHPC_Run", CloudHPCRunCommand())
     FreeCAD.Console.PrintWarning(
         "cloudHPC: FreeCAD 1.0 or newer is needed for the menu/toolbar entries. "
         "Open the panel with 'import cloudhpc_fc; cloudhpc_fc.show()' in the Python console.\n")

@@ -49,11 +49,14 @@ run and downloads the results.
    (FreeCAD 1.1 and newer may add a version sub-folder such as `v1-1/`: always use the
    path printed by the command.)
 
-2. Inside that folder open (or create) the `Mod` folder.
-3. Unzip the add-on there, so that you have `Mod/cloudHPC/package.xml`,
-   `Mod/cloudHPC/InitGui.py`, `Mod/cloudHPC/cloudhpc_fc/…`.
-   The folder must be called **`cloudHPC`** and must not contain another `cloudHPC`
-   folder inside it.
+2. Inside that folder open (or create) the `Mod` folder, and inside `Mod` create a
+   folder for the add-on, e.g. **`cloudHPC-FreeCAD`** (the name is up to you; the
+   Addon Manager uses this one).
+3. Unzip the add-on **into that folder** (the zip contains the files directly, not a
+   folder), so that you have `Mod/cloudHPC-FreeCAD/package.xml`,
+   `Mod/cloudHPC-FreeCAD/InitGui.py`, `Mod/cloudHPC-FreeCAD/cloudhpc_fc/…`.
+   On Windows: right-click the zip → *Extract All…* and choose `Mod\cloudHPC-FreeCAD`
+   as destination.
 4. Restart FreeCAD.
 5. Check: the **Tools** menu now has **Run on cloudHPC**.
 
@@ -61,18 +64,21 @@ Linux example:
 
 ```bash
 cd ~/.local/share/FreeCAD/Mod
-unzip ~/Downloads/cloudHPC-FreeCAD-0.1.1.zip
-ls cloudHPC/package.xml
+mkdir -p cloudHPC-FreeCAD
+unzip -o ~/Downloads/cloudHPC-FreeCAD-0.1.2.zip -d cloudHPC-FreeCAD
+ls cloudHPC-FreeCAD/package.xml
 ```
 
-Or clone the repository straight into `Mod` (the folder name must be `cloudHPC`):
+To update, delete the content of the folder and unzip the new version there.
+
+Or clone the repository straight into `Mod` (the repository root is the add-on folder):
 
 ```bash
 cd ~/.local/share/FreeCAD/Mod
-git clone https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD.git cloudHPC
+git clone https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD.git
 ```
 
-and update it later with `git -C cloudHPC pull`.
+and update it later with `git -C cloudHPC-FreeCAD pull`.
 
 ### B. From a Git repository with the Addon Manager
 
@@ -86,7 +92,7 @@ The Addon Manager offers to install the optional Python package `keyring`; you c
 
 ### Uninstall
 
-Delete the `Mod/cloudHPC` folder (or use **Uninstall** in the Addon Manager).
+Delete the add-on folder in `Mod` (or use **Uninstall** in the Addon Manager).
 Press the **x** next to the API key field first if you also want the stored key removed.
 
 ---
@@ -198,7 +204,8 @@ Notes:
 
 | Problem | Solution |
 |---|---|
-| No button after installing | Check that the folder is `Mod/cloudHPC` (not `Mod/cloudHPC/cloudHPC`) and restart. FreeCAD 0.21 and older: run `import cloudhpc_fc; cloudhpc_fc.show()` in the Python console |
+| "installed twice" warning in the Report view | Two copies of the add-on are in `Mod` (e.g. an old `cloudHPC` and `cloudHPC-FreeCAD`): delete one and restart |
+| No button after installing | Check that `package.xml` and `InitGui.py` are directly in the add-on folder, e.g. `Mod/cloudHPC-FreeCAD/InitGui.py` (not one level deeper), and restart. FreeCAD 0.21 and older: run `import cloudhpc_fc; cloudhpc_fc.show()` in the Python console |
 | "API key not accepted" | Copy the key again from your profile; API access may need to be enabled by support |
 | "CfdOF case not written yet" | In CfdOF write the mesh case and the case, then press **Detect** |
 | Run ends in Error | **Download results** and read the `log.*` files, or open the run on cloudHPC |
@@ -215,7 +222,7 @@ Bugs and requests: <https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD/issues>
 ## Files
 
 ```
-cloudHPC/
+cloudHPC-FreeCAD/          repository root = add-on folder
 ├── package.xml            add-on metadata (Addon Manager)
 ├── Init.py                empty (no console part)
 ├── InitGui.py             command + toolbar/menu entries

@@ -2,7 +2,7 @@
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>cloudHPC</name>
   <description>Run CfdOF (OpenFOAM) and FEM workbench (CalculiX, Elmer) cases on the cloudHPC cloud: upload, launch, monitor and download results from FreeCAD.</description>
-  <version>0.1.1</version>
+  <version>0.1.2</version>
   <date>2026-12-06</date>
   <maintainer email="support@cloudhpc.cloud">CFD FEA SERVICE SRL</maintainer>
   <author email="info@cloudhpc.cloud">CFD FEA SERVICE SRL</author>
@@ -30,12 +30,15 @@
   <tag>FEM</tag>
   <tag>CFD</tag>
 
+  <!-- Declared as "workbench" (without classname) only because FreeCAD 1.0/1.1 runs
+       InitGui.py just for workbench content. No workbench is created: InitGui.py adds
+       the "Run on cloudHPC" command to the CfdOF, FEM and Tools menus. -->
   <content>
-    <other>
+    <workbench>
       <name>cloudHPC</name>
-      <description>Toolbar button and panel to run CfdOF and FEM cases on cloudHPC.</description>
+      <description>Run CfdOF and FEM cases on cloudHPC from the CfdOF, FEM and Tools menus.</description>
       <subdirectory>./</subdirectory>
       <icon>Resources/icons/cloudhpc.svg</icon>
-    </other>
+    </workbench>
   </content>
 </package>
