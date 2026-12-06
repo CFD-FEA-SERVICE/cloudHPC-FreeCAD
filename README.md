@@ -1,0 +1,234 @@
+# cloudHPC add-on for FreeCAD
+
+Run your **CfdOF (OpenFOAM)** and **FEM workbench (CalculiX, Elmer)** cases on
+[cloudHPC](https://cloudhpc.cloud/) without leaving FreeCAD: the add-on finds the case
+you have just written, uploads it, launches it on the machine you choose, follows the
+run and downloads the results.
+
+![cloudHPC panel](Resources/screenshot.png)
+
+- One button in the CfdOF toolbar, in the FEM *Solve* toolbar and in the **Tools** menu
+- API key stored in your operating system's key store, never in FreeCAD's settings
+- Solver list read live from cloudHPC, filtered for your case
+- CfdOF cases run with CfdOF's own `Allrun`/`Allmesh`: the mesh can be generated on the cloud
+- **Mesh only** option to run just snappyHexMesh / cfMesh on cloudHPC
+- Results downloaded next to your case; CalculiX results loaded back into the analysis
+
+---
+
+## Requirements
+
+| | |
+|---|---|
+| FreeCAD | 1.0 or newer |
+| CfdOF | any recent version (only for OpenFOAM cases) |
+| FEM workbench | built into FreeCAD (CalculiX / Elmer solver objects) |
+| cloudHPC account | API key from your profile page. No account? [Register](https://cloudhpc.cloud/form-request/): 300 free vCPU hours |
+| Python packages | none required. `keyring` is used when available |
+
+---
+
+## Installation
+
+### A. Manual installation (no repository needed)
+
+1. Find your FreeCAD user folder: in FreeCAD open **View → Panels → Python console** and type
+
+   ```python
+   App.getUserAppDataDir()
+   ```
+
+   Typical results:
+
+   | OS | Folder |
+   |---|---|
+   | Windows | `C:\Users\<you>\AppData\Roaming\FreeCAD\` |
+   | Linux | `~/.local/share/FreeCAD/` |
+   | macOS | `~/Library/Application Support/FreeCAD/` |
+
+   (FreeCAD 1.1 and newer may add a version sub-folder such as `v1-1/`: always use the
+   path printed by the command.)
+
+2. Inside that folder open (or create) the `Mod` folder.
+3. Unzip the add-on there, so that you have `Mod/cloudHPC/package.xml`,
+   `Mod/cloudHPC/InitGui.py`, `Mod/cloudHPC/cloudhpc_fc/…`.
+   The folder must be called **`cloudHPC`** and must not contain another `cloudHPC`
+   folder inside it.
+4. Restart FreeCAD.
+5. Check: the **Tools** menu now has **Run on cloudHPC**.
+
+Linux example:
+
+```bash
+cd ~/.local/share/FreeCAD/Mod
+unzip ~/Downloads/cloudHPC-FreeCAD-0.1.0.zip
+ls cloudHPC/package.xml
+```
+
+Or clone the repository straight into `Mod` (the folder name must be `cloudHPC`):
+
+```bash
+cd ~/.local/share/FreeCAD/Mod
+git clone https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD.git cloudHPC
+```
+
+and update it later with `git -C cloudHPC pull`.
+
+### B. From a Git repository with the Addon Manager
+
+1. **Edit → Preferences → Addon Manager → Custom repositories → +**
+2. Repository URL: `https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD`,
+   branch: `main`. Press **OK**.
+3. **Tools → Addon manager**, search **cloudHPC**, press **Install**.
+4. Restart FreeCAD. Updates appear in the Addon Manager like any other add-on.
+
+The Addon Manager offers to install the optional Python package `keyring`; you can accept or skip it.
+
+### Uninstall
+
+Delete the `Mod/cloudHPC` folder (or use **Uninstall** in the Addon Manager).
+Press the **x** next to the API key field first if you also want the stored key removed.
+
+---
+
+## Using it
+
+### 1. API key
+
+Open the panel (**Run on cloudHPC** button or **Tools → Run on cloudHPC**), paste your
+API key and press **Save**. A green dot means the key works; the panel shows where it was stored.
+
+| OS | Where the key is stored |
+|---|---|
+| Windows | Windows Credential Manager (with `keyring`) or DPAPI, encrypted for your Windows user |
+| macOS | Keychain |
+| Linux | Secret Service (GNOME Keyring / KWallet) through `keyring` or `secret-tool` |
+
+If no key store is available (e.g. a Linux machine without a desktop keyring) the key is
+saved in a file readable only by your user and the panel says so.
+
+Your API key is on your **profile page** at <https://cloud.cfdfeaservice.it/>. If API
+access is not enabled on your account, ask support from the chat or at support@cloudhpc.cloud.
+
+### 2. Case
+
+Press **Detect**. The add-on looks for, in this order: the analysis selected in the tree,
+the analysis of the active workbench, any CfdOF or FEM analysis in the document.
+
+| Workbench | What you must do first | What is uploaded |
+|---|---|---|
+| CfdOF | Write the mesh case (**Write mesh case**) and the solver case (**Write**) | solver case + mesh case |
+| FEM - CalculiX | **Write .inp file** | the `.inp` and its include files |
+| FEM - Elmer | **Write** in the Elmer solver dialog | `case.sif` and the mesh files |
+
+**Browse…** lets you pick any case folder by hand (a CfdOF case, a plain OpenFOAM case,
+a folder with a CalculiX `.inp` or an Elmer `.sif`).
+
+**Storage folder** is the folder name on the cloudHPC storage. It is prefilled with
+case name + date. Launching again in the **same** folder resumes the run (OpenFOAM
+continues from the latest time).
+
+### 3. Solver and resources
+
+- **Solver** lists only what fits the case: `openFoam-*` for CfdOF, `calculiX-*` for
+  CalculiX, `elmerSolver-*` for Elmer. Your last choice is remembered.
+- **vCPU / RAM type**: for OpenFOAM only `highcore` and `hypercore` are offered (one MPI
+  process per physical core); `numberOfSubdomains` is set automatically by cloudHPC.
+  For CalculiX and Elmer start with `highcpu` and move to `standard` / `highmem` only
+  after a memory error. See the [scalability guide](https://docs.cloudhpc.cloud/scalability/).
+- **Regular instance**: leave it off to use cheaper spot machines. cloudHPC resumes
+  OpenFOAM runs automatically if a spot machine is preempted.
+
+Press **Launch on cloudHPC**, check the summary and confirm. The run is billed to your
+cloudHPC account.
+
+### 4. Following the run and results
+
+- The status is refreshed every 2 minutes (**Refresh** to update now). **Open on
+  cloudHPC** shows the run in the web platform with logs and remote desktop.
+- **Stop** sends a soft stop: the solver writes its results and ends.
+- **Download results** downloads the result archives and extracts them into a folder
+  next to your case, called `<case>_cloudHPC_<ID>`:
+  - **OpenFOAM**: open the `.foam` file with ParaView;
+  - **CalculiX**: the `.frd` results are loaded into the FEM analysis;
+  - **Mesh only**: the add-on offers to copy the mesh into the CfdOF mesh case, so the
+    next launch (or a local run) uses it.
+
+Files on the cloudHPC storage are deleted after 60 days: download what you need.
+The last simulation is remembered when you restart FreeCAD.
+
+---
+
+## How CfdOF cases run on cloudHPC
+
+CfdOF writes two folders in its output directory: the solver case (with `Allrun`) and
+the mesh case `meshCase` (with `Allmesh`). The add-on uploads:
+
+```
+<storage folder>/
+├── 0/  constant/  system/      CfdOF solver case
+├── Allrun.cfdof                CfdOF's Allrun (local OpenFOAM path removed, mesh taken from ./meshCase)
+├── meshCase/                   CfdOF mesh case (its Allmesh made portable)
+└── Allrun                      wrapper written by the add-on
+```
+
+cloudHPC runs `Allrun` instead of its standard sequence, after adapting
+`system/decomposeParDict` to the physical cores. The wrapper:
+
+1. if `meshCase/constant/polyMesh` is missing, runs CfdOF's `Allmesh` on the cloud
+   (blockMesh + snappyHexMesh or cfMesh, in parallel when *Parallel meshing* is on in CfdOF);
+2. runs CfdOF's `Allrun`: copy of the mesh, createPatch, setFields, potentialFoam,
+   decomposePar and the solver, exactly as CfdOF would run them locally;
+3. reconstructs the time steps for ParaView.
+
+**Mesh only** uploads only the mesh case and runs `Allmesh`. The solver list then shows
+`snappyHexMesh-*` (or `cfMeshCartesian-*` when the CfdOF mesher is cfMesh).
+
+Notes:
+
+- Turn **Parallel** on in the CfdOF solver object: with Parallel off CfdOF writes an
+  `Allrun` that uses one core only. The panel warns you.
+- **Gmsh** is not run on cloudHPC: generate a Gmsh mesh in FreeCAD first, then launch.
+- **cfMesh** is not part of OpenFOAM.org: with an `openFoam-ofXX` solver the mesh must
+  already exist (use *Mesh only* first or an `openFoam-vXXXX` version).
+
+---
+
+## Troubleshooting
+
+| Problem | Solution |
+|---|---|
+| No button after installing | Check that the folder is `Mod/cloudHPC` (not `Mod/cloudHPC/cloudHPC`) and restart. FreeCAD 0.21 and older: run `import cloudhpc_fc; cloudhpc_fc.show()` in the Python console |
+| "API key not accepted" | Copy the key again from your profile; API access may need to be enabled by support |
+| "CfdOF case not written yet" | In CfdOF write the mesh case and the case, then press **Detect** |
+| Run ends in Error | **Download results** and read the `log.*` files, or open the run on cloudHPC |
+| Too many requests | Free accounts have 100 API calls/hour; the panel uses about 30/hour while a run is active |
+| Company proxy | The add-on uses the system proxy settings (`HTTPS_PROXY`) |
+
+Advanced: the environment variable `CLOUDHPC_BASEURL` points the add-on to another
+cloudHPC server.
+
+Bugs and requests: <https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD/issues>
+
+---
+
+## Files
+
+```
+cloudHPC/
+├── package.xml            add-on metadata (Addon Manager)
+├── Init.py                empty (no console part)
+├── InitGui.py             command + toolbar/menu entries
+├── cloudhpc_fc/
+│   ├── api.py             cloudHPC REST API v2 client (standard library only)
+│   ├── cases.py           case detection, upload archive, result handling
+│   ├── panel.py           Qt dock panel
+│   └── secrets_store.py   API key storage in the OS key store
+└── Resources/icons/cloudhpc.svg
+```
+
+## License
+
+GPL-3.0-or-later - © CFD FEA SERVICE SRL, San Bonifacio (VR), Italy.
+Repository: <https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD> ·
+Support: support@cloudhpc.cloud · Documentation: <https://docs.cloudhpc.cloud/>

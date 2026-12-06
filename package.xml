@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
+  <name>cloudHPC</name>
+  <description>Run CfdOF (OpenFOAM) and FEM workbench (CalculiX, Elmer) cases on the cloudHPC cloud: upload, launch, monitor and download results from FreeCAD.</description>
+  <version>0.1.0</version>
+  <date>2026-12-06</date>
+  <maintainer email="support@cloudhpc.cloud">CFD FEA SERVICE SRL</maintainer>
+  <author email="info@cloudhpc.cloud">CFD FEA SERVICE SRL</author>
+  <license file="LICENSE">GPL-3.0-or-later</license>
+
+  <url type="repository" branch="main">https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD</url>
+  <url type="bugtracker">https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD/issues</url>
+  <url type="readme">https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD/raw/main/README.md</url>
+  <url type="documentation">https://docs.cloudhpc.cloud/</url>
+  <url type="website">https://cloudhpc.cloud/</url>
+
+  <icon>Resources/icons/cloudhpc.svg</icon>
+  <freecadmin>1.0.0</freecadmin>
+  <pythonmin>3.8.0</pythonmin>
+
+  <!-- optional: the add-on uses the OS key store directly when keyring is missing -->
+  <depend type="python" optional="true">keyring</depend>
+
+  <tag>cloud</tag>
+  <tag>HPC</tag>
+  <tag>OpenFOAM</tag>
+  <tag>CfdOF</tag>
+  <tag>CalculiX</tag>
+  <tag>Elmer</tag>
+  <tag>FEM</tag>
+  <tag>CFD</tag>
+
+  <content>
+    <other>
+      <name>cloudHPC</name>
+      <description>Toolbar button and panel to run CfdOF and FEM cases on cloudHPC.</description>
+      <subdirectory>./</subdirectory>
+      <icon>Resources/icons/cloudhpc.svg</icon>
+    </other>
+  </content>
+</package>
