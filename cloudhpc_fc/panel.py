@@ -80,6 +80,10 @@ class CloudHPCDock(QtGui.QDockWidget):
         if key:
             self.key_edit.setText(key)
             self.load_options()
+        elif api.apikey_file():
+            # key saved by cloudHPCexec / the Python SDK: offer it, save only on request
+            self.key_edit.setText(api.apikey_file())
+            self._set_key_state(None, "Key found in ~/.cfscloudhpc/apikey - press Save to use it")
         else:
             self._set_key_state(None, "Insert your API key")
         if self.sim_id:
@@ -570,16 +574,14 @@ class CloudHPCDock(QtGui.QDockWidget):
 
         def job():
             self._report("Looking for result archives… (the first storage query can take up to a minute)", -1)
-            fid = client.folder_id(folder)
-            files = cases.result_files(client.folder_files(fid))
+            files = client.results(folder)
             if not files:
                 raise api.APIError("No result archive in the storage folder yet")
             os.makedirs(dest, exist_ok=True)
             for it in files:
-                name = it.get("basename") or os.path.basename(it.get("name", ""))
-                url = client.download_url(it["id"])
+                name = it.basename
                 local = os.path.join(dest, name)
-                client.download(url, local, self._pct_cb(f"Downloading {name}"))
+                client.download(it, local, self._pct_cb(f"Downloading {name}"))
                 self._report(f"Extracting {name}…", -1)
                 cases.safe_extract(local, dest)
                 os.remove(local)
@@ -631,11 +633,7 @@ class CloudHPCDock(QtGui.QDockWidget):
             self._update_sim_buttons()
 
         elif name == "status":
-            st = res.get("status") if isinstance(res, dict) else None
-            try:
-                st = int(st)
-            except (TypeError, ValueError):
-                pass
+            st = res
             self.last_status = st
             self.status_label.setText(f"Status: <b>{api.STATUS.get(st, st)}</b>")
             if st in api.ACTIVE_STATUS:

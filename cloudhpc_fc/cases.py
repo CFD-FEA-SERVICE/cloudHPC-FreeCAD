@@ -633,19 +633,6 @@ def _calculix_main(d, inps):
 # ---------------------------------------------------------------------------
 # Results
 # ---------------------------------------------------------------------------
-def result_files(files):
-    """Storage entries worth downloading (result archives)."""
-    out = []
-    for it in files:
-        name = it.get("basename") or os.path.basename(it.get("name", ""))
-        if not name.endswith(".tar.gz"):
-            continue
-        if name == "upload.tar.gz" or name.startswith("CloudHPC-massive-files"):
-            continue
-        out.append(it)
-    return out
-
-
 def safe_extract(archive, dest):
     with tarfile.open(archive, "r:*") as tar:
         dest_abs = os.path.abspath(dest)

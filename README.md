@@ -28,7 +28,7 @@ run and downloads the results.
 | DesignSPHysics | any recent version (only for DualSPHysics cases). Local DualSPHysics binaries are not needed |
 | FEM workbench | built into FreeCAD (CalculiX / Elmer solver objects) |
 | cloudHPC account | API key from your profile page. No account? [Register](https://cloudhpc.cloud/form-request/): 300 free vCPU hours |
-| Python packages | none required. `keyring` is used when available |
+| Python packages | none required: the [cloudHPC Python SDK](https://pypi.org/project/cloudhpc/) is bundled. `keyring` is used when available |
 
 ---
 
@@ -69,7 +69,7 @@ Linux example:
 ```bash
 cd ~/.local/share/FreeCAD/Mod
 mkdir -p cloudHPC-FreeCAD
-unzip -o ~/Downloads/cloudHPC-FreeCAD-0.1.2.zip -d cloudHPC-FreeCAD
+unzip -o ~/Downloads/cloudHPC-FreeCAD-0.2.0.zip -d cloudHPC-FreeCAD
 ls cloudHPC-FreeCAD/package.xml
 ```
 
@@ -116,6 +116,10 @@ API key and press **Save**. A green dot means the key works; the panel shows whe
 
 If no key store is available (e.g. a Linux machine without a desktop keyring) the key is
 saved in a file readable only by your user and the panel says so.
+
+If you already use `cloudHPCexec` or the Python SDK, the panel finds the key saved in
+`~/.cfscloudhpc/apikey` and offers it: press **Save** to use it. Otherwise the add-on
+only uses the key typed in the panel (never `CLOUDHPC_API_KEY`).
 
 Your API key is on your **profile page** at <https://cloud.cfdfeaservice.it/>. If API
 access is not enabled on your account, ask support from the chat or at support@cloudhpc.cloud.
@@ -248,6 +252,19 @@ Bugs and requests: <https://github.com/CFD-FEA-SERVICE/cloudHPC-FreeCAD/issues>
 
 ---
 
+## Under the hood: the cloudHPC Python SDK
+
+All API calls (catalogue, upload, launch, status, stop, results, download) go through
+the [cloudHPC Python SDK](https://github.com/CFD-FEA-SERVICE/cloudHPC-pythonSDK)
+(`cloudhpc` on PyPI, MIT). A copy is bundled in `cloudhpc_fc/_vendor/`, so nothing has
+to be installed. If a newer SDK is installed in FreeCAD's Python
+(`pip install -U cloudhpc`), the add-on uses that one instead. The SDK also gives the
+add-on retries on rate limits, clear messages for server errors and firewall blocks,
+and fast access to storage folders by path.
+
+The server can be changed with `CLOUDHPC_API_URL` (or `CLOUDHPC_BASEURL`), e.g. for a
+staging platform.
+
 ## Files
 
 ```
@@ -256,7 +273,8 @@ cloudHPC-FreeCAD/          repository root = add-on folder
 ├── Init.py                empty (no console part)
 ├── InitGui.py             command + toolbar/menu entries
 ├── cloudhpc_fc/
-│   ├── api.py             cloudHPC REST API v2 client (standard library only)
+│   ├── api.py             thin layer over the cloudHPC Python SDK
+│   ├── _vendor/cloudhpc/  bundled cloudHPC Python SDK (MIT, see _vendor/README.md)
 │   ├── cases.py           case detection, upload archive, result handling
 │   ├── panel.py           Qt dock panel
 │   └── secrets_store.py   API key storage in the OS key store
